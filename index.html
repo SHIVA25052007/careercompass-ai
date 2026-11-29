@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareerCompass AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f3f5fb;color:#172033;line-height:1.5}
+main{max-width:680px;margin:auto;padding:16px}h1{margin:8px 0 0}h2{margin-top:0}
+.card{background:#fff;border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 2px 10px #0001}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input:not([type=radio]):not([type=checkbox]),select,textarea{width:100%;padding:11px;border:1px solid #c5cce0;border-radius:9px;font:inherit}
+button{width:100%;padding:13px;margin-top:14px;border:0;border-radius:9px;background:#3949d6;color:#fff;font:inherit;font-weight:600}
+button:disabled{opacity:.5}button.alt{background:#e6e9f8;color:#222d8f}
+.opt{font-weight:400;display:flex;gap:8px;padding:6px 0;align-items:flex-start}.opt input{margin-top:6px}
+.bar{height:12px;background:#e4e7f2;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#3949d6}
+#msg{color:#a11;font-weight:600}.tag{background:#fff1c7;padding:6px 10px;border-radius:8px}small{color:#56607a}
+</style>
+</head>
+<body>
+<main>
+<h1>🧭 CareerCompass AI</h1>
+<small>Find your path, test your skills, close the gaps.</small>
+<p id="msg" role="alert"></p>
+<div id="app"></div>
+</main>
+<script>
+const MODELS=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.1-flash-lite'];
+const TARGET=80;
+let S={}, KEY='', DEMO=false;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(){try{return JSON.parse(localStorage.getItem('cc'))}catch(e){return null}},set(){try{localStorage.setItem('cc',JSON.stringify({S,DEMO}))}catch(e){}},clear(){try{localStorage.removeItem('cc')}catch(e){}}};
+function view(h){$('#app').innerHTML=h;$('#msg').textContent='';scrollTo(0,0)}
+const demoTag=()=>DEMO?'<p class="tag">Demo mode: built-in sample data and rules. No AI is being used.</p>':'';
+
+async function ai(prompt){
+  let last='';
+  for(const m of MODELS){
+    try{
+      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':KEY},body:JSON.stringify({contents:[{parts:[{text:prompt+'\nReturn only valid JSON.'}]}],generationConfig:{responseMimeType:'application/json'}}),signal:AbortSignal.timeout(60000)});
+      const d=await r.json();
+      if(!r.ok) throw new Error(d.error?.message||r.status);
+      return JSON.parse(d.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||'').join(''));
+    }catch(e){last=e.message}
+  }
+  throw new Error(last);
+}
+async function busy(btn,fn){
+  const t=btn.textContent;btn.disabled=true;btn.textContent='Working... please wait';$('#msg').textContent='';
+  try{await fn()}catch(e){$('#msg').textContent='Could not get a result: '+e.message+'. Try again.';btn.disabled=false;btn.textContent=t;scrollTo(0,0)}
+}
+
+/* Demo data: [skill, question, correct, wrong, wrong] */
+const DATA={
+'Web Developer':{k:'web website html css javascript design frontend app',s:[
+['HTML','Which tag creates a hyperlink?','<a>','<link>','<href>'],
+['CSS','Which property changes text colour?','color','font-style','text-paint'],
+['JavaScript','Which keyword declares a constant?','const','fixed','let'],
+['Git','Which command saves staged changes?','git commit','git add','git push'],
+['APIs','Which HTTP method usually reads data?','GET','DELETE','POST']]},
+'Data Analyst':{k:'data excel statistics maths math numbers sql analysis charts',s:[
+['SQL','Which clause filters rows?','WHERE','ORDER BY','SELECT'],
+['Excel','Which function adds a range?','SUM','COUNT','MAX'],
+['Statistics','What is the median of 2, 9, 4?','4','5','9'],
+['Python','Which library is common for data tables?','pandas','flask','pygame'],
+['Visualisation','Best chart for a trend over time?','Line chart','Pie chart','Single number']]},
+'Software Developer':{k:'coding programming java python c++ software problem logic',s:[
+['Programming','Which structure repeats code?','Loop','Comment','Variable'],
+['Data Structures','Which is first-in, first-out?','Queue','Stack','Tree'],
+['Databases','What uniquely identifies a row?','Primary key','Index page','Column name'],
+['Git','What creates a separate line of work?','Branch','Clone','Log'],
+['Testing','What does a unit test check?','A small piece of code','Internet speed','Screen size']]},
+'Cybersecurity Analyst':{k:'security network hacking linux cyber privacy',s:[
+['Networking','What translates domain names to IP addresses?','DNS','FTP','USB'],
+['Linux','Which command lists files?','ls','cd','pwd'],
+['Security Basics','What does MFA add?','Another proof of identity','More storage','Faster login'],
+['Web Security','How do you help prevent SQL injection?','Parameterised queries','Longer URLs','Hiding buttons'],
+['Incident Response','First priority after detecting an active breach?','Contain it','Ignore it','Delete all logs']]}};
+function demoCareers(p){
+  const words=(p.interests+' '+p.skills+' '+p.goal).toLowerCase().split(/[^a-z+]+/);
+  return Object.entries(DATA).map(([name,d])=>{const hit=[...new Set(d.k.split(' ').filter(k=>words.includes(k)))];return{name,fit:Math.min(90,45+hit.length*12),reason:hit.length?'Matches your keywords: '+hit.join(', '):'No keyword match yet. Listed as an option to explore.',skills:d.s.map(x=>x[0])}}).sort((a,b)=>b.fit-a.fit).slice(0,3);
+}
+const shuffle=a=>a.map(v=>[Math.random(),v]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
+
+function home(){
+  view(`<div class="card"><h2>1. Your profile</h2>
+  <label for="deg">Course and year</label><input id="deg" placeholder="e.g. BCA, 2nd semester">
+  <label for="int">Interests</label><textarea id="int" placeholder="e.g. websites, design, data"></textarea>
+  <label for="sk">Skills you already have</label><textarea id="sk" placeholder="e.g. HTML, basic Python"></textarea>
+  <label for="goal">Career goal (leave blank if not sure)</label><input id="goal" placeholder="e.g. Full Stack Developer">
+  <label for="wks">Target timeline (weeks)</label><input id="wks" type="number" min="1" max="104" value="12">
+  <label for="hrs">Study hours per week</label><input id="hrs" type="number" min="1" max="60" value="8">
+  <label for="key">Gemini API key</label><input id="key" type="password" autocomplete="off" placeholder="Paste your own key">
+  <small>Your key is not saved by this app. It is sent only to Google's Gemini API. Do not enter private information in your profile.</small>
+  <button id="go">Find my careers with AI</button><button class="alt" id="demo">Try demo mode (no AI)</button></div>`);
+  $('#key').value=KEY;
+  const start=(btn,demo)=>{
+    const p={course:$('#deg').value.trim(),interests:$('#int').value.trim(),skills:$('#sk').value.trim(),hours:Math.round(+$('#hrs').value),goal:$('#goal').value.trim()||'Not sure',weeks:Math.round(+$('#wks').value)};
+    KEY=$('#key').value.trim();DEMO=demo;
+    if(!p.course||!p.interests||!(p.hours>=1&&p.hours<=60)) return $('#msg').textContent='Enter your course, interests and weekly hours (1 to 60).';
+    if(!(p.weeks>=1&&p.weeks<=104)) return $('#msg').textContent='Timeline must be 1 to 104 weeks.';
+    if(!demo&&!KEY) return $('#msg').textContent='Enter a Gemini API key, or use demo mode.';
+    busy(btn,async()=>{
+      const list=demo?demoCareers(p):(await ai(`You are a career advisor for students. Student profile: ${JSON.stringify(p)}. Suggest 3 suitable technology careers. If the career goal is a technology role, include it as one option and be honest about its fit. JSON: {"careers":[{"name":"","fit":0,"reason":"2 sentences tied to this profile","skills":["exactly 5 core skills"]}]} where fit is 0-100.`)).careers;
+      if(!list?.length) throw new Error('empty answer');
+      S={p,careers:list};careers();
+    });
+  };
+  $('#go').onclick=e=>start(e.target,false);$('#demo').onclick=e=>start(e.target,true);
+}
+function careers(){
+  view(demoTag()+'<h2>2. Your career matches</h2>'+S.careers.map((c,i)=>`<div class="card"><h3>${esc(c.name)} · ${esc(c.fit)}% fit (estimate)</h3><p>${esc(c.reason)}</p><small>${c.skills.map(esc).join(' • ')}</small><button data-i="${i}">Assess me for this</button></div>`).join('')+'<button class="alt" id="back">Start again</button>');
+  $('#back').onclick=reset;
+  document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>busy(b,async()=>{
+    const c=S.careers[b.dataset.i];let q;
+    if(DEMO) q=DATA[c.name].s.map(x=>({skill:x[0],q:x[1],options:shuffle(x.slice(2)),answer:x[2]}));
+    else{
+      const raw=(await ai(`Create a beginner skill quiz for the career "${c.name}". Exactly 2 multiple-choice questions for each of these skills: ${JSON.stringify(c.skills)}. Copy skill names exactly. JSON: {"questions":[{"skill":"","q":"","options":["","","",""],"correct":0}]} where correct is the index of the right option.`)).questions;
+      q=(raw||[]).filter(x=>x.options?.[x.correct]!==undefined).map(x=>({skill:x.skill,q:x.q,answer:x.options[x.correct],options:shuffle(x.options)}));
+      if(!c.skills.every(s=>q.some(x=>x.skill===s))) throw new Error('the quiz was incomplete');
+    }
+    S.career=c;S.quiz=q;quiz();
+  }));
+}
+function quiz(){
+  view(demoTag()+`<h2>3. Skill check: ${esc(S.career.name)}</h2><div class="card"><b>Rate yourself</b>${S.career.skills.map((s,i)=>`<label for="r${i}">${esc(s)}</label><select id="r${i}"><option value="0">Never learned it</option><option value="33">Beginner</option><option value="66">Comfortable</option><option value="100">Confident</option></select>`).join('')}</div>`+S.quiz.map((q,i)=>`<fieldset class="card"><legend><b>Q${i+1}. ${esc(q.q)}</b></legend>${q.options.map((o,j)=>`<label class="opt"><input type="radio" name="q${i}" value="${j}"> <span>${esc(o)}</span></label>`).join('')}</fieldset>`).join('')+'<button id="sub">Show my skill gaps</button><p id="warn" style="color:#a11"></p>');
+  $('#sub').onclick=()=>{
+    const ans=S.quiz.map((q,i)=>{const x=$(`input[name=q${i}]:checked`);return x?q.options[x.value]:null});
+    if(ans.includes(null)) return $('#warn').textContent='Please answer every question.';
+    const old=S.prev?.name===S.career.name?S.prev.levels:{};
+    S.insight=null;
+    S.gaps=S.career.skills.map((s,i)=>{
+      const ids=S.quiz.map((q,n)=>q.skill===s?n:-1).filter(n=>n>=0);
+      const score=Math.round(100*ids.filter(n=>ans[n]===S.quiz[n].answer).length/ids.length);
+      const self=+$('#r'+i).value, level=Math.round(.7*score+.3*self);
+      return{skill:s,score,self,level,prev:old[s],gap:Math.max(0,TARGET-level)};
+    }).sort((a,b)=>b.gap-a.gap);
+    S.road=null;gaps();
+  };
+}
+function gaps(){
+  view(demoTag()+`<h2>4. Skill-gap analysis</h2><div class="card">${S.gaps.map(g=>`<p><b>${esc(g.skill)}</b> ${g.gap?'🔸 Needs work':'✅ Strength'}${g.prev===undefined?'':` (previous ${g.prev}%)`}<br>${g.level}% (target ${TARGET}%)<br><small>Quiz ${g.score}%, self-rating ${g.self}%${g.self-g.score>=40?' ⚠️ revise the basics: your rating is well above your quiz score':''}</small></p><div class="bar"><i style="width:${g.level}%"></i></div>`).join('')}<p><small>Level = 70% quiz + 30% self-rating. This short quiz is only a rough guide.</small></p></div><div class="card"><h3>${DEMO?'Next step':'🤖 AI gap insight'}</h3><p id="ins">${esc(S.insight||'Analysing your results...')}</p></div><button id="make">Create my roadmap</button><button class="alt" id="back">Choose another career</button>`);
+  $('#back').onclick=careers;
+  $('#make').onclick=e=>busy(e.target,makeRoad);
+  if(!S.insight){
+    const g=S.gaps, show=t=>{if(S.gaps===g){S.insight=t;const el=$('#ins');if(el)el.textContent=t}};
+    if(DEMO) show(g[0].gap?`Start with ${g[0].skill}, your largest gap.`:'You met every target. Build a portfolio project next.');
+    else ai(`Career: ${S.career.name}. Profile: ${JSON.stringify(S.p)}. Quiz and self-rating results: ${JSON.stringify(g)}. In under 90 words give strengths, main weaknesses and what to do first. JSON: {"insight":""}`).then(r=>show(r.insight||'No insight returned.')).catch(()=>{const el=$('#ins');if(el)el.textContent='AI insight is unavailable right now. You can still create your roadmap.'});
+  }
+}
+/* Code does the scheduling so the plan always fits the weekly hours */
+function schedule(plan,hours){
+  const weeks=[];let left=0;
+  for(const item of plan){
+    let need=Math.max(2,Math.round(item.gap*.3));let part=1;
+    while(need>0){
+      if(left<=0){weeks.push([]);left=hours}
+      const h=Math.min(need,left);
+      const tasks=item.tasks;
+      weeks.at(-1).push({skill:item.skill,hours:h,task:tasks[Math.min(part-1,tasks.length-1)],done:false});
+      need-=h;left-=h;part++;
+    }
+  }
+  return weeks;
+}
+async function makeRoad(){
+  const need=S.gaps.filter(g=>g.gap>0);let info={plan:[]};
+  if(!DEMO) info=await ai(`Career: ${S.career.name}. Student: ${JSON.stringify(S.p)}. Skill gaps: ${JSON.stringify(need)}. For each gap skill give 3 progressive, specific tasks (learn, practise, build) and name free resources in the task text without URLs. Also give exactly 3 portfolio projects (Beginner, Intermediate, Advanced) suited to this student, 5 interview questions with a short answer tip each, and 3 career preparation tips. If there are no gaps, return an empty plan. JSON: {"plan":[{"skill":"","tasks":["","",""]}],"projects":[{"level":"","title":"","detail":""}],"interview":[{"q":"","tip":""}],"tips":[""]}`);
+  const plan=need.map(g=>{
+    const t=info.plan?.find(x=>x.skill===g.skill)?.tasks;
+    return{...g,tasks:t?.length?t:[`Learn ${g.skill} basics from official docs or a free course`,`Solve small ${g.skill} exercises`,`Build a mini project using ${g.skill}`]};
+  });
+  S.road=schedule(plan,S.p.hours);
+  if(!DEMO&&!(info.projects?.length&&info.interview?.length)) throw new Error('the roadmap was incomplete');
+  const [a,b]=S.career.skills, top=S.gaps[0].skill;
+  S.projects=DEMO?[{level:'Beginner',title:`${a} starter`,detail:`Build one small piece of work that shows ${a}.`},{level:'Intermediate',title:`${top} practice project`,detail:`Combine ${top} with another skill and write a README.`},{level:'Advanced',title:`${S.career.name} capstone`,detail:`Solve a real student problem using ${a}, ${b} and ${top}. Publish and document it.`}]:info.projects;
+  S.interview=DEMO?S.career.skills.map(k=>({q:`How have you used ${k}?`,tip:'Describe one real example: the problem, what you did and what you learned. Be honest if you are still learning.'})):info.interview;
+  S.tips=DEMO?['Keep your best projects on GitHub with clear READMEs.','Write a one-page resume with evidence of your skills.','Practise explaining one project aloud in two minutes.']:(info.tips||[]);
+  road();
+}
+function road(){
+  const all=S.road.flat(),done=all.filter(t=>t.done).length,pct=all.length?Math.round(100*done/all.length):100;
+  const y=scrollY;
+  view(demoTag()+`<h2>5. Roadmap: ${esc(S.career.name)}</h2><div class="card"><b>Progress: ${pct}%</b><div class="bar"><i style="width:${pct}%"></i></div><p>Tasks done: ${done}/${all.length} · Week milestones: ${S.road.filter(w=>w.every(t=>t.done)).length}/${S.road.length}</p>${[...new Set(all.map(t=>t.skill))].map(k=>{const a=all.filter(t=>t.skill===k);return`<small>${esc(k)}: ${a.filter(t=>t.done).length}/${a.length} tasks</small><br>`}).join('')}<p class="tag">${S.road.length<=S.p.weeks?`Fits your ${S.p.weeks}-week target.`:`Needs ${S.road.length} weeks, but your target is ${S.p.weeks}. Try about ${Math.ceil(all.reduce((n,t)=>n+t.hours,0)/S.p.weeks)} hours a week, or extend the timeline.`}</p><label for="h2">Weekly study hours (changing this resets ticks)</label><input id="h2" type="number" min="1" max="60" value="${S.p.hours}"><button class="alt" id="re">Re-plan my weeks</button><small>${S.road.length} week(s). Hours are rough estimates.</small></div>`+(all.length?'':'<div class="card">You met the target on every skill in this quiz. Start the project below.</div>')+S.road.map((w,i)=>`<div class="card"><h3>Week ${i+1} ${w.every(t=>t.done)?'🏆':''}</h3><small>Milestone: finish this week\'s ${[...new Set(w.map(t=>esc(t.skill)))].join(' and ')} tasks</small>${w.map((t,j)=>`<label class="opt"><input type="checkbox" data-w="${i}" data-t="${j}" ${t.done?'checked':''}> <span><b>${esc(t.skill)}</b> (${t.hours}h): ${esc(t.task)}</span></label>`).join('')}</div>`).join('')+`<div class="card"><h3>🚀 Projects for your portfolio</h3>${S.projects.map(p=>`<p><b>${esc(p.level)}: ${esc(p.title)}</b><br>${esc(p.detail)}</p>`).join('')}</div><div class="card"><h3>🎤 Interview preparation</h3>${S.interview.map(q=>`<details><summary>${esc(q.q)}</summary><p>${esc(q.tip)}</p></details>`).join('')}<h3>Career guidance</h3><ul>${S.tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div><button id="retake">Learned more? Retake the skill check</button><button class="alt" id="back">Start again</button>`);
+  scrollTo(0,y);store.set();
+  document.querySelectorAll('[data-w]').forEach(c=>c.onchange=()=>{S.road[c.dataset.w][c.dataset.t].done=c.checked;road()});
+  $('#back').onclick=reset;
+  $('#retake').onclick=()=>{S.prev={name:S.career.name,levels:Object.fromEntries(S.gaps.map(g=>[g.skill,g.level]))};S.quiz.forEach(q=>q.options=shuffle(q.options));quiz()};
+  $('#re').onclick=()=>{
+    const h=Math.round(+$('#h2').value);if(!(h>=1&&h<=60)) return $('#msg').textContent='Hours must be 1 to 60.';
+    const plan=S.gaps.filter(g=>g.gap>0).map(g=>({...g,tasks:[...new Set(all.filter(t=>t.skill===g.skill).map(t=>t.task))]}));
+    S.p.hours=h;S.road=schedule(plan,h);road();
+  };
+}
+function reset(){store.clear();S={};home()}
+const saved=store.get();
+if(saved?.S?.road){S=saved.S;DEMO=saved.DEMO;road()}else home();
+</script>
+</body>
+</html>

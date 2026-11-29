@@ -1,6 +1,10 @@
 # 🧭 CareerCompass AI
 
 An AI-powered career development platform for students.
+## Live app
+https://shiva25052007.github.io/careercompass-ai/
+
+Use your own Gemini API key, or tap "Try demo mode (no AI)".
 
 ## Demo video
 https://drive.google.com/file/d/1qseW600c4vQU-xsx_lCeBSe3Rzu3Pmec/view?usp=drivesdk

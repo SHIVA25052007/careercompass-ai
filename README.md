@@ -3,7 +3,7 @@
 An AI-powered career development platform for students.
 
 ## Demo video
-**ADD YOUR GOOGLE DRIVE VIDEO LINK HERE**
+https://drive.google.com/file/d/1qseW600c4vQU-xsx_lCeBSe3Rzu3Pmec/view?usp=drivesdk
 
 ## Problem
 Students often don't know which career suits them, what skills they lack, or what to study next.
